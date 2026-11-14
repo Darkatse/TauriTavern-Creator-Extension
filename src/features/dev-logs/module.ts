@@ -1,10 +1,43 @@
-import { reactive } from 'vue';
+import { shallowReactive } from 'vue';
 import type { CreatorFeatureController, CreatorFeatureModule } from '../types';
 import type { CreatorRuntimeContext } from '../../app/context';
 import type { BackendLogEntry, FrontendLogEntry, HostUnsubscribe } from '../../host/api';
 import DevLogsViewer from './components/DevLogsViewer.vue';
 
 const DEV_LOGS_FEATURE_ID = 'dev-logs-tools';
+const LOG_LIMIT = 500;
+// Trimming shifts the whole buffer, so it grows this far past the limit before it is trimmed.
+const LOG_TRIM_MARGIN = 100;
+
+/**
+ * A live log list for the view, newest first. With console capture on, the host can send thousands of entries in
+ * one task: they collect in a plain buffer, and the view gets a new list at most once per frame.
+ */
+function createLiveLogList<T>(publish: (entries: T[]) => void) {
+    const buffer: T[] = [];
+    let frame = 0;
+
+    const flush = () => {
+        frame = 0;
+        publish(buffer.slice(-LOG_LIMIT).reverse());
+    };
+
+    return {
+        /** Replaces the list with entries in the order they were logged. */
+        reset(entries: T[]) {
+            cancelAnimationFrame(frame);
+            buffer.splice(0, buffer.length, ...entries.slice(-LOG_LIMIT));
+            flush();
+        },
+        add(entry: T) {
+            buffer.push(entry);
+            if (buffer.length > LOG_LIMIT + LOG_TRIM_MARGIN) {
+                buffer.splice(0, buffer.length - LOG_LIMIT);
+            }
+            frame ||= requestAnimationFrame(flush);
+        },
+    };
+}
 
 export type DevLogsScope = 'frontend' | 'backend' | 'all';
 
@@ -19,10 +52,17 @@ export interface DevLogsFeatureController extends CreatorFeatureController {
 }
 
 function createDevLogsFeatureController(context: CreatorRuntimeContext): DevLogsFeatureController {
-    const state = reactive({
+    // The lists are replaced, never changed in place, so the entries stay plain objects.
+    const state = shallowReactive({
         frontendLogs: [] as FrontendLogEntry[],
         backendLogs: [] as BackendLogEntry[],
         frontendConsoleCaptureEnabled: false,
+    });
+    const frontendList = createLiveLogList<FrontendLogEntry>((entries) => {
+        state.frontendLogs = entries;
+    });
+    const backendList = createLiveLogList<BackendLogEntry>((entries) => {
+        state.backendLogs = entries;
     });
 
     let unsubscribeFrontend: HostUnsubscribe | null = null;
@@ -35,14 +75,11 @@ function createDevLogsFeatureController(context: CreatorRuntimeContext): DevLogs
             const backendLogs = context.host.api.dev!.backendLogs!;
 
             state.frontendConsoleCaptureEnabled = await frontendLogs.getConsoleCaptureEnabled();
-            state.frontendLogs = await frontendLogs.list({ limit: 100 });
-            state.backendLogs = await backendLogs.tail({ limit: 100 });
+            frontendList.reset(await frontendLogs.list({ limit: 100 }));
+            backendList.reset(await backendLogs.tail({ limit: 100 }));
 
             unsubscribeFrontend = await frontendLogs.subscribe((entry) => {
-                state.frontendLogs.unshift(entry);
-                if (state.frontendLogs.length > 500) {
-                    state.frontendLogs.pop();
-                }
+                frontendList.add(entry);
 
                 if (entry.level === 'warn' || entry.level === 'error') {
                     const titleKey = entry.level === 'error'
@@ -59,10 +96,7 @@ function createDevLogsFeatureController(context: CreatorRuntimeContext): DevLogs
             });
 
             unsubscribeBackend = await backendLogs.subscribe((entry) => {
-                state.backendLogs.unshift(entry);
-                if (state.backendLogs.length > 500) {
-                    state.backendLogs.pop();
-                }
+                backendList.add(entry);
 
                 if (entry.level === 'WARN' || entry.level === 'ERROR') {
                     const titleKey = entry.level === 'ERROR'
@@ -91,11 +125,11 @@ function createDevLogsFeatureController(context: CreatorRuntimeContext): DevLogs
         },
         clearLogs(scope) {
             if (scope === 'frontend' || scope === 'all') {
-                state.frontendLogs = [];
+                frontendList.reset([]);
             }
 
             if (scope === 'backend' || scope === 'all') {
-                state.backendLogs = [];
+                backendList.reset([]);
             }
         },
     };
