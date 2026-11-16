@@ -124,7 +124,7 @@ function createLlmApiFeatureController(context: CreatorRuntimeContext): LlmApiFe
     const reloadIndex = async (preserveSelection = true) => {
         try {
             state.loadingIndex = true;
-            state.logs = await llmApiLogs.index({ limit: state.keepLimit });
+            state.logs = (await llmApiLogs.index({ limit: state.keepLimit })).reverse();
         } finally {
             state.loadingIndex = false;
         }

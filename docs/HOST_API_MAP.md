@@ -72,7 +72,7 @@ Creator Extension 的 UI（悬浮气泡、全屏面板）需要稳定消费移�
 
 | API | 用途 |
 |-----|---------|
-| `api.dev.llmApiLogs.index()` | 获取最近的 AI 请求日志列表 |
+| `api.dev.llmApiLogs.index()` | 获取最近的 AI 请求日志列表，按时间从旧到新 |
 | `api.dev.llmApiLogs.subscribeIndex(cb)` | 订阅新日志条目 |
 | `api.dev.llmApiLogs.getPreview(id)` | 获取格式化后的日志预览 |
 | `api.dev.llmApiLogs.getRaw(id)` | 获取原始的 JSON 请求/响应载荷 |
