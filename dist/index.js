@@ -5023,7 +5023,7 @@ function Qu(e) {
 		t.selectedId = e.id, t.selectedPreview = r.get(e.id) ?? null, t.selectedRaw = i.get(e.id) ?? null, s(e.id), t.viewMode === "raw" && c(e.id);
 	}, u = async (e = !0) => {
 		try {
-			t.loadingIndex = !0, t.logs = await a.index({ limit: t.keepLimit });
+			t.loadingIndex = !0, t.logs = (await a.index({ limit: t.keepLimit })).reverse();
 		} finally {
 			t.loadingIndex = !1;
 		}
